@@ -1,47 +1,47 @@
 import socket
+import json
 
-# --- Routing ---
-routes = {}
+class MyFramework:
+    def __init__(self):
+        self.routes = {}
 
-def route(path):
-    def decorator(func):
-        routes[path] = func
-        return func
-    return decorator
+    # Ye FastAPI wala @app.get() hai
+    def get(self, path):
+        def decorator(func):
+            self.routes[("GET", path)] = func
+            return func
+        return decorator
 
-@route("/")
+    def handle_request(self, method, path):
+        print(f"[LOG] {method} {path}")
+        func = self.routes.get((method, path))
+        if not func:
+            return "404 Not Found", "<h1>404 Not Found</h1>", "text/html"
+        
+        result = func()
+        # Agar dict return hua to JSON bhejo - FastAPI ki tarah
+        if isinstance(result, dict):
+            return "200 OK", json.dumps(result), "application/json"
+        # Agar string return hua to HTML bhejo
+        return "200 OK", result, "text/html"
+
+app = MyFramework()
+
+@app.get("/")
 def home():
-    return "<h1>Home Page</h1>"
+    return {"message": "Home Page - My Framework is running!"}
 
-@route("/about")
+@app.get("/about")
 def about():
-    return "<h1>About Us</h1>"
+    return {"message": "About Us", "made_with": "Python Socket"}
 
-# --- HTTP Request Parsing ---
-def parse_request(request):
-    lines = request.split("\r\n")
-    method, path, _ = lines[0].split()
-    return method, path
+@app.get("/users")
+def users():
+    return {"users": ["Ali", "Ahmed", "Sara"]}
 
-# --- Response Builder ---
-def make_response(body, status="200 OK"):
-    return f"HTTP/1.1 {status}\r\nContent-Type: text/html\r\n\r\n{body}"
-
-# --- Middleware Example ---
-def middleware(handler):
-    def wrapper(path):
-        print(f"[LOG] Handling {path}")
-        return handler(path)
-    return wrapper
-
-def handle_request(path):
-    return routes.get(path, lambda: "<h1>404 Not Found</h1>")()
-
-handle_request = middleware(handle_request)
-
-# --- Socket Server ---
+# --- Server ---
 server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-server.bind(("localhost", 8080))
+server.bind(("0.0.0.0", 8080))
 server.listen(5)
 print("Server running on http://localhost:8080")
 
@@ -52,8 +52,14 @@ while True:
         client.close()
         continue
 
-    method, path = parse_request(request)
-    body = handle_request(path)
-    response = make_response(body)
+    try:
+        lines = request.split("\r\n")
+        method, path, _ = lines[0].split()
+    except:
+        client.close()
+        continue
+
+    status, body, content_type = app.handle_request(method, path)
+    response = f"HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n\r\n{body}"
     client.send(response.encode())
     client.close()
